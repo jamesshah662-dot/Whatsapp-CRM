@@ -1,0 +1,44 @@
+name: External Automation & Flow Cron
+
+on:
+  schedule:
+    # Runs every 5 minutes to drain automation wait/wait_for_reply steps
+    # and sweep timed-out flow runs.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-cron:
+    name: Trigger CRM Cron Endpoints
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required repository secrets
+        id: check
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          AUTOMATION_CRON_SECRET: ${{ secrets.AUTOMATION_CRON_SECRET }}
+        run: |
+          if [ -z "$APP_BASE_URL" ] || [ -z "$AUTOMATION_CRON_SECRET" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping cron ping until APP_BASE_URL and AUTOMATION_CRON_SECRET are added in GitHub Repository Secrets."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Drain pending automations
+        if: steps.check.outputs.ready == 'true'
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          AUTOMATION_CRON_SECRET: ${{ secrets.AUTOMATION_CRON_SECRET }}
+        run: |
+          BASE="${APP_BASE_URL%/}"
+          curl -fsS -H "x-cron-secret: ${AUTOMATION_CRON_SECRET}" "${BASE}/api/automations/cron"
+
+      - name: Sweep timed-out flow runs
+        if: steps.check.outputs.ready == 'true'
+        env:
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+          AUTOMATION_CRON_SECRET: ${{ secrets.AUTOMATION_CRON_SECRET }}
+        run: |
+          BASE="${APP_BASE_URL%/}"
+          curl -fsS -H "x-cron-secret: ${AUTOMATION_CRON_SECRET}" "${BASE}/api/flows/cron"
